@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LLM Proxy</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 42rem;
+      margin: 3rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+    }
+    #out {
+      white-space: pre-wrap;
+      background: #f4f4f5;
+      border-radius: 6px;
+      padding: 1rem;
+      min-height: 4rem;
+      margin-bottom: 1rem;
+    }
+    .row { display: flex; gap: 0.5rem; }
+    #prompt { flex: 1; padding: 0.5rem; font-size: 1rem; }
+    #go { padding: 0.5rem 1.25rem; font-size: 1rem; cursor: pointer; }
+    #go:disabled { cursor: not-allowed; opacity: 0.5; }
+  </style>
+</head>
+<body>
+  <h1>LLM Proxy</h1>
+  <div id="out">Loading model…</div>
+  <div class="row">
+    <input id="prompt" placeholder="Ask something…" />
+    <button id="go" disabled>Run</button>
+  </div>
+
+  <script type="module">
+    // Explicit ESM build — the bare package URL can resolve to the CommonJS
+    // bundle, which a `type="module"` script cannot import.
+    import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.2.2/dist/transformers.min.js';
+
+    const out = document.getElementById('out');
+    const promptInput = document.getElementById('prompt');
+    const goButton = document.getElementById('go');
+
+    let generator;
+
+    try {
+      generator = await pipeline(
+        'text-generation',
+        'HuggingFaceTB/SmolLM2-135M-Instruct',
+        {
+          dtype: 'q8',
+          // Fires repeatedly while the ~135MB of weights download.
+          progress_callback: (p) => {
+            if (p.status === 'progress' && p.progress != null) {
+              out.textContent = `Downloading ${p.file}… ${p.progress.toFixed(0)}%`;
+            }
+          },
+        }
+      );
+      out.textContent = 'Model ready.';
+      goButton.disabled = false;
+    } catch (err) {
+      console.error('Failed to load model:', err);
+      out.textContent = `Could not load the model: ${err.message}`;
+    }
+
+    async function run() {
+      const prompt = promptInput.value.trim();
+      if (!prompt) return;
+
+      goButton.disabled = true;
+      out.textContent = 'Thinking…';
+
+      try {
+        const result = await generator(prompt, {
+          max_new_tokens: 100, // snake_case — camelCase is silently ignored
+        });
+        out.textContent = result[0].generated_text;
+      } catch (err) {
+        console.error('Error:', err);
+        out.textContent = `Error running model: ${err.message}`;
+      } finally {
+        goButton.disabled = false;
+      }
+    }
+
+    goButton.onclick = run;
+    promptInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') run();
+    });
+  </script>
+</body>
+</html>
